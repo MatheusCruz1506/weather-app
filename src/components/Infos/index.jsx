@@ -28,14 +28,12 @@ export function Infos({
         <div className="flex ">
           <img src={icon} alt={descricaoTempo} className=" w-30 h-30" />
 
-          {/* Container da temperatura e descrição */}
           <div className="flex flex-col font-light leading-none">
             <div className="flex items-start">
               <span className="text-[120px]">{temperatura}</span>
               <span className="font-light mt-3 text-2xl">°C</span>
             </div>
 
-            {/* Descrição com quebra de linha */}
             <p className="text-[18px] leading-tight max-w-[120px] break-words">
               {descricaoTempo}
             </p>

@@ -1,39 +1,53 @@
 import { Infos } from "../Infos";
 import axios from "axios";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Day } from "../Day";
 import SearchInput from "../SearchInput";
 
 export function Card() {
-  const [clearInput, setClearInput] = useState("");
   const [city, setCity] = useState("");
   const [weatherData, setWeatherData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
 
-  const handleSearch = async () => {
-    setClearInput("");
-    if (!city) return;
-    setLoading(true);
+  useEffect(() => {
+    const delayDebounceFn = setTimeout(() => {
+      if (city.length > 2) {
+        fetchSuggestions(city);
+      } else {
+        setSuggestions([]);
+      }
+    }, 500); // Aguarda 500ms após o usuário parar de digitar
 
+    return () => clearTimeout(delayDebounceFn);
+  }, [city]);
+
+  const fetchSuggestions = async (query) => {
     try {
-      // 1. busca a localização
-      const geoRes = await axios.get(
+      const res = await axios.get(
         `https://geocoding-api.open-meteo.com/v1/search`,
         {
-          params: { name: city, count: 1, language: "pt", format: "json" },
+          params: { name: query, count: 5, language: "pt", format: "json" },
         }
       );
+      setSuggestions(res.data.results || []);
+    } catch (error) {
+      console.error("Erro ao buscar sugestões", error);
+    }
+  };
 
-      if (!geoRes.data.results || geoRes.data.results.length === 0) {
-        setClearInput("");
-        alert("Cidade não encontrada");
-        return;
-      }
+  const handleSelectCity = (selectedCity) => {
+    setSuggestions([]); // Limpa as sugestões
+    setCity(""); // limpa o input
+    getWeatherData(selectedCity); // Busca o clima diretamente
+  };
 
-      const { latitude, longitude, name, admin1, country } =
-        geoRes.data.results[0];
+  // 2. Busca Clima Atual e Previsão em uma única chamada
+  const getWeatherData = async (locationData) => {
+    setLoading(true);
+    try {
+      const { latitude, longitude, name, admin1, country } = locationData;
 
-      // 2. Busca Clima Atual e Previsão em uma única chamada
       const weatherRes = await axios.get(
         `https://api.open-meteo.com/v1/forecast`,
         {
@@ -81,16 +95,12 @@ export function Card() {
         return descriptions[code] || "Clima variado";
       };
 
-      // Organizando a previsão para o componente Day (ignorando o primeiro dia que é hoje)
-      const forecast = [];
-      for (let i = 1; i < daily.time.length; i++) {
-        forecast.push({
-          date: daily.time[i],
-          max: daily.temperature_2m_max[i],
-          min: daily.temperature_2m_min[i],
-          icon: getWeatherIcon(daily.weather_code[i]),
-        });
-      }
+      const forecast = daily.time.slice(1).map((time, i) => ({
+        date: time,
+        max: daily.temperature_2m_max[i + 1],
+        min: daily.temperature_2m_min[i + 1],
+        icon: getWeatherIcon(daily.weather_code[i + 1]),
+      }));
 
       setWeatherData({
         country,
@@ -107,8 +117,8 @@ export function Card() {
         forecast: forecast,
       });
     } catch (error) {
-      console.error("Erro na busca de dados:", error);
-      alert("Erro ao buscar dados. Tente novamente.");
+      alert("Erro ao buscar clima.");
+      console.error("Erro ao buscar clima: ", error);
     } finally {
       setLoading(false);
     }
@@ -116,15 +126,34 @@ export function Card() {
 
   return (
     <div className="max-md:w-[90%] bg-black/50 rounded-3xl p-8 flex flex-col gap-8 text-white items-center mx-auto">
-      <SearchInput
-        value={clearInput}
-        onClick={handleSearch}
-        onChange={(e) => {
-          setClearInput(e.target.value);
-          setCity(e.target.value);
-        }}
-        onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-      />
+      <div className="relative w-full max-w-md">
+        <SearchInput
+          onClick={() => suggestions.length > 0 && handleSelectCity(suggestions[0])}
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+          onKeyDown={(e) =>
+            e.key === "Enter" &&
+            suggestions.length > 0 &&
+            handleSelectCity(suggestions[0])
+          }
+        />
+
+        {/* Lista de Autocomplete */}
+        {suggestions.length > 0 && (
+          <ul className="absolute z-10 w-full bg-zinc-800 rounded-lg mt-2 overflow-hidden shadow-xl border border-white/10">
+            {suggestions.map((item) => (
+              <li
+                key={item.id}
+                onClick={() => handleSelectCity(item)}
+                className="p-3 hover:bg-zinc-700 cursor-pointer text-sm border-b border-white/5 last:border-none"
+              >
+                <span className="font-bold">{item.name}</span>, {item.admin1} -{" "}
+                {item.country}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="flex flex-col gap-8 w-full">
         {!weatherData && !loading && (
@@ -152,7 +181,7 @@ export function Card() {
               icon={`https://openweathermap.org/img/wn/${weatherData.icon}@2x.png`}
             />
 
-            <div className="flex gap-6 overflow-x-auto">
+            <div className="justify-center flex gap-6 overflow-x-auto">
               {weatherData.forecast.map((day, index) => (
                 <Day
                   key={index}
